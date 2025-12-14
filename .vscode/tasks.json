@@ -1,0 +1,28 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build for Debug (MSYS2)",
+            "type": "shell",
+            "command": "C:\\msys64\\msys2_shell.cmd",
+            "args": [
+                "-ucrt64",
+                "-here",
+                "-defterm",
+                "-no-start",
+                "-c",
+                "g++ -g -O0 -Iinclude src/*.cpp -o MirrorEngine_DEBUG.exe -lmingw32 -lSDL2main -lSDL2"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": ["$gcc"],
+            "presentation": {
+                "reveal": "always",
+                "panel": "shared",
+                "clear": true
+            }
+        }
+    ]
+}
