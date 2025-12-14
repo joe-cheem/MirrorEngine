@@ -24,8 +24,8 @@ struct SystemData {
 
 static const SystemData sysData = {
     { "RM-1 HYDRAULICS... PRESSURIZED", "OPTICAL SENSORS... CALIBRATING", "CAPACITANCE... 100%", "WARDEN_OS v3.0 ONLINE", nullptr },
-    // "REVISIT_PROTOCOL" changed back to "LOAD_PROTOCOL"
-    { "NEW_PROTOCOL (Wipe Data)", "LOAD_PROTOCOL (Continue)", "SYSTEM_HALT (Exit)", nullptr },
+    // Removed "(Wipe Data)" to avoid confusion
+    { "NEW_PROTOCOL", "LOAD_PROTOCOL (Continue)", "SYSTEM_HALT (Exit)", nullptr },
     { 
         "MISSION: PURIFY THE FLOOR.",
         "1. [SQUARE]: Toggle Brush.", 

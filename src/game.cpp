@@ -46,7 +46,10 @@ void GameEngine::ResetSystem() {
 void GameEngine::StartGame() {
     if (SDL_WasInit(SDL_INIT_AUDIO) == 0) { SDL_InitSubSystem(SDL_INIT_AUDIO); data.audio->Init(); }
     data.currentChapter = 0; data.currentLine = 0; data.capacitance = 100.0f;
-    if (!data.saveExists) data.translator.Init(); 
+    
+    // FIX: Always reset dictionary for New Protocol
+    data.translator.Init(); 
+    
     data.tutorialSeen = false; data.state = STATE_TUTORIAL; data.tutorialPage = 0;
     data.isDissociated = false; data.currentState = 0;
     GenerateLevelData(data);
@@ -58,13 +61,12 @@ void GameEngine::PerformSave(SDL_Renderer* r, FontSystem& font) {
     
     prof->valid = true; 
     
-    // NEW: Handle Cycle Reset Logic
     if (data.state == STATE_CYCLE_END) {
         prof->currentChapter = 0;
         prof->currentLine = 0;
         prof->collected = 0;
         prof->tutorialSeen = true;
-        prof->startNewCycle = true; // MARKER: Force regenerate on load
+        prof->startNewCycle = true; 
     } else {
         prof->currentChapter = data.currentChapter; 
         prof->currentLine = data.currentLine; 
@@ -109,18 +111,13 @@ void GameEngine::PerformLoad(SDL_Renderer* r, FontSystem& font) {
         data.brushesActive = prof->brushesActive; data.isDissociated = prof->isDissociated; data.currentState = prof->currentState; data.capacitance = prof->capacitance;
         for(int i=0; i<K_COUNT; i++) data.translator.unlocked[i] = prof->unlockedWords[i];
 
-        // CHECK: Is this a "New Cycle" save?
         if (prof->startNewCycle) {
-            // IGNORE map data in file. Generate FRESH level 1.
             for(int y=0; y<2; y++) for(int x=0; x<2; x++) if(data.mapChunks[y][x]) { SDL_DestroyTexture(data.mapChunks[y][x]); data.mapChunks[y][x] = NULL; }
-            
-            // Set Chapter 0 manually just in case
             data.currentChapter = 0;
-            data.state = STATE_READING; // Start with intro text
-            GenerateLevelData(data); // Generate Level 1
+            data.state = STATE_READING; 
+            GenerateLevelData(data); 
             data.uiMessage = "PROTOCOL RESTARTED";
         } else {
-            // STANDARD LOAD
             data.levelW = prof->levelW; data.levelH = prof->levelH;
             memcpy(data.map, prof->map, sizeof(data.map)); 
             memcpy(data.drones, prof->drones, sizeof(data.drones)); 

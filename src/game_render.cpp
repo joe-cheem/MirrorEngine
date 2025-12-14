@@ -7,6 +7,7 @@
 #include <algorithm>
 #include "story.h" 
 #include <cstring>
+#include <vector>
 
 const int ENTITY_VISUAL_PX = 16;
 const int ENTITY_HALF_PX = 8;
@@ -46,6 +47,9 @@ void DrawSentence(SDL_Renderer* r, FontSystem& font, TranslationSystem& trans, c
     }
 }
 
+struct SparkleRef { int id; float life; };
+
+// STACKING NOTIFICATIONS
 void DrawNotifications(SDL_Renderer* r, GameData& d, FontSystem& font, int screenW, int screenH) {
     if (d.signalBarAnim > 0.01f) {
         int barH = 16; int yPos = (int)(d.signalBarAnim * barH) - barH; 
@@ -61,14 +65,41 @@ void DrawNotifications(SDL_Renderer* r, GameData& d, FontSystem& font, int scree
             SDL_SetRenderDrawColor(r, 0, 255, 255, 255); SDL_RenderFillRect(r, &progFill);
         } else { font.Draw(r, "HOLD [X]", screenW / 2 - 32, contentY, false, false); }
     }
+    
+    // Gather active text sparkles
+    std::vector<SparkleRef> activeText;
     for(int i=0; i<20; i++) {
         if (d.sparkles[i].active && d.sparkles[i].text) {
-            int alpha = (int)(d.sparkles[i].life * 255.0f); if (alpha > 255) alpha = 255; if (alpha < 0) alpha = 0;
-            SDL_SetTextureAlphaMod(font.texture, alpha);
-            SDL_SetTextureColorMod(font.texture, 0, 255, 255);
-            font.Draw(r, d.sparkles[i].text, 10, screenH - 36, false, false);
-            SDL_SetTextureAlphaMod(font.texture, 255); 
+            activeText.push_back({i, d.sparkles[i].life});
         }
+    }
+    
+    // Sort by Age (Life ASCENDING: Oldest first)
+    // Low life = near death = oldest
+    // High life = just spawned = newest
+    std::sort(activeText.begin(), activeText.end(), [](const SparkleRef& a, const SparkleRef& b) {
+        return a.life < b.life; 
+    });
+
+    // We want to show the NEWEST 3.
+    // If array is [Old, Med, New, Newest], we want the last 3.
+    int count = activeText.size();
+    int startIdx = (count > 3) ? (count - 3) : 0;
+    
+    int yOffset = 0;
+    // Iterate from oldest to newest in the window
+    for(int i = startIdx; i < count; i++) {
+        int idx = activeText[i].id;
+        int alpha = (int)(d.sparkles[idx].life * 255.0f); if (alpha > 255) alpha = 255; if (alpha < 0) alpha = 0;
+        
+        // Calculate stack position (0=Bottom, 1=Middle, 2=Top)
+        int stackPos = i - startIdx; 
+        int yPos = screenH - 36 - (stackPos * 16); 
+
+        SDL_SetTextureAlphaMod(font.texture, alpha);
+        SDL_SetTextureColorMod(font.texture, 0, 255, 255);
+        font.Draw(r, d.sparkles[idx].text, 10, yPos, false, false);
+        SDL_SetTextureAlphaMod(font.texture, 255); 
     }
 }
 
@@ -82,7 +113,7 @@ void DrawWorld(SDL_Renderer* r, GameData& d, FontSystem& font, int screenW, int 
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     DBG.drawCalls = 0; DBG.visibleTiles = 0; DBG.batchedWalls = 0; DBG.visibleDrones = 0;
 
-    // 1. FLOOR
+    // 1. FLOOR (Dynamic grime requires individual tiles)
     for(int y=startY; y<endY; y++) {
         for(int x=startX; x<endX; x++) {
             DBG.visibleTiles++;
@@ -98,16 +129,17 @@ void DrawWorld(SDL_Renderer* r, GameData& d, FontSystem& font, int screenW, int 
         }
     }
     
-    // 2. WALLS
+    // 2. WALLS (Chunked Textures)
     int chunkSizeTiles = 64;
-    int chunkSizePx = chunkSizeTiles * TILE_SIZE;
     for(int cy=0; cy<2; cy++) {
         for(int cx=0; cx<2; cx++) {
             if (d.mapChunks[cy][cx]) {
-                int chunkX_px = cx * chunkSizePx; int chunkY_px = cy * chunkSizePx;
+                int chunkX_px = cx * chunkSizeTiles * TILE_SIZE; int chunkY_px = cy * chunkSizeTiles * TILE_SIZE;
                 int screenX = ox + chunkX_px; int screenY = oy + chunkY_px;
-                if (screenX + chunkSizePx > 0 && screenX < screenW && screenY + chunkSizePx > 0 && screenY < screenH) {
-                    SDL_Rect dst = { screenX, screenY, chunkSizePx, chunkSizePx };
+                int chunkW_px = chunkSizeTiles * TILE_SIZE; int chunkH_px = chunkSizeTiles * TILE_SIZE;
+                
+                if (screenX + chunkW_px > 0 && screenX < screenW && screenY + chunkH_px > 0 && screenY < screenH) {
+                    SDL_Rect dst = { screenX, screenY, chunkW_px, chunkH_px };
                     SDL_RenderCopy(r, d.mapChunks[cy][cx], NULL, &dst);
                     DBG.drawCalls++;
                 }
@@ -134,24 +166,10 @@ void DrawWorld(SDL_Renderer* r, GameData& d, FontSystem& font, int screenW, int 
         if (s.x < startX-2 || s.x > endX+2 || s.y < startY-2 || s.y > endY+2) continue; 
         DBG.visibleDrones++;
         int dx = ox + (int)(s.x*TILE_SIZE); int dy = oy + (int)(s.y*TILE_SIZE);
-        
-        // SPRITE SELECTION UPDATED
-        if (s.mode == 3) { 
-            SDL_SetTextureColorMod(font.texture, C_DRONE_ALERT.r, C_DRONE_ALERT.g, C_DRONE_ALERT.b); 
-            font.Draw(r, "*", dx+(rand()%2), dy+(rand()%2), false, false); // Aggro = *
-        } 
-        else if (s.mode == 1) { 
-            SDL_SetTextureColorMod(font.texture, 255, 165, 0); 
-            font.Draw(r, "~", dx, dy, false, false); // Investigation = ~
-        }
-        else if (s.mode == 2) { 
-            SDL_SetTextureColorMod(font.texture, 255, 255, 0); 
-            font.Draw(r, "o", dx, dy, false, false); // Search = o
-        } 
-        else { 
-            SDL_SetTextureColorMod(font.texture, C_DRONE_IDLE.r, C_DRONE_IDLE.g, C_DRONE_IDLE.b); 
-            font.Draw(r, "v", dx, dy, false, false); // Idle = v
-        }
+        if (s.mode == 3) { SDL_SetTextureColorMod(font.texture, C_DRONE_ALERT.r, C_DRONE_ALERT.g, C_DRONE_ALERT.b); font.Draw(r, "O", dx+(rand()%2), dy+(rand()%2), false, false); } 
+        else if (s.mode == 1) { SDL_SetTextureColorMod(font.texture, 255, 165, 0); font.Draw(r, "~", dx, dy, false, false); }
+        else if (s.mode == 2) { SDL_SetTextureColorMod(font.texture, 255, 255, 0); font.Draw(r, "o", dx, dy, false, false); } 
+        else { SDL_SetTextureColorMod(font.texture, C_DRONE_IDLE.r, C_DRONE_IDLE.g, C_DRONE_IDLE.b); font.Draw(r, "v", dx, dy, false, false); }
     }
     
     // 5. PLAYER
@@ -263,7 +281,7 @@ void DrawCodex(SDL_Renderer* r, GameData& d, FontSystem& font, int screenW, int 
 void BakeStaticMap(SDL_Renderer* r, GameData& d, FontSystem& font) {
     if (!font.surface) return;
     for(int y=0; y<2; y++) for(int x=0; x<2; x++) if (d.mapChunks[y][x]) { SDL_DestroyTexture(d.mapChunks[y][x]); d.mapChunks[y][x] = NULL; }
-    int chunkSizeTiles = 64; int chunkSizePx = chunkSizeTiles * TILE_SIZE; 
+    int chunkSizeTiles = 64; int chunkSizePx = chunkSizeTiles * TILE_SIZE;
     #if SDL_BYTEORDER == SDL_BIG_ENDIAN
         Uint32 rmask = 0xff000000; Uint32 gmask = 0x00ff0000; Uint32 bmask = 0x0000ff00; Uint32 amask = 0x000000ff;
     #else
